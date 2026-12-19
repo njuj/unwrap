@@ -14,7 +14,7 @@
 
 ```text
 $ python examples/make_samples.py --lnk | unwrap -
- unwrap v0.2.0  ·  stdin  ·  7 layer(s)  ·  31 rewrite(s)  ·  0.01s
+ unwrap v0.3.0  ·  stdin  ·  7 layer(s)  ·  31 rewrite(s)  ·  0.01s
 
  CONTAINER  lnk
    target       C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
@@ -70,6 +70,7 @@ $ python examples/make_samples.py --lnk | unwrap -
    T1140      decodes data at run time  → ...flateStream([IO.MemoryStream][Convert]::FromBase64String('XVRLblsxDLxKVo0NsIAoUb8DdJEbB
    T1547.001  writes an autorun registry key  → ...'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Updater -Value "powershell
    T1564.003  hides its window  → ...-Name Updater -Value "powershell -w hidden -f $d"
+   keyword matches are weak evidence: legitimate scripts use the same commands
 
  stopped: nothing left to decode
 ```
@@ -150,6 +151,22 @@ The differential run caught a bug in the harness itself (line breaks written twi
 | decompression bomb | refused above 50 MB inflated |
 | layers · rewrite passes · input size | capped at 32 · 200 · 20 MB |
 
+0.3.0 attacked the limits themselves, with synthetic probes measured on 0.2.0 and again after the fix
+(`tests/test_hardening.py` holds a test for every fix, and each of those fails on 0.2.0):
+
+| Probe (0.2.0) | 0.2.0 | 0.3.0 |
+|---|---|---|
+| `-replace '(a+)+$'` on 26 characters (the pattern comes from the script) | 16 s, doubling per character | not run: 0.01 s |
+| `-replace 'a*a*a*b'` on 3,000 characters | over 60 s | not run: 0.02 s |
+| 130 bytes of JavaScript `.replaceAll('x','xxxxxxxxxx')` x7 (10 M characters) | 2.2 GB of memory | 59 MB |
+| packer whose 2,000 words each expand to 100 KB | 403 MB of memory | 22 MB: stops at the 20 MB layer limit, noted |
+| a `set` variable expanding into itself, 11 deep | 42 M characters | 5 M characters: stops at the limit, noted |
+| 300 variables of 1 KB, each used 1,000 times | over 60 s | 1.9 s, 108 MB: stops at the limit, noted |
+| 40,000 unclosed here-strings · 100,000 unclosed `<script>` · 200 KB of `a.` (e-mail scan) · 100,000 `.run(` | each over 60 s | under 1 s |
+| a number of 5,000 digits in `[-1..-N]`, `{N}`, `%v:~N%`, `-bxor N`, a packer radix | crash (`ValueError`) | left unfolded |
+| a shortcut whose shell item list is cut short | "damaged shortcut", arguments lost | arguments read |
+| `ESC[2J`, `ESC]0;title`, U+202E in a script or a shortcut field | printed raw to the terminal | printed as `\x1b[2J`, `\u202e` |
+
 Fuzzing found one real crash: malformed JavaScript escapes (`\u{}`, `\9`, a lone `\x`) made the escape decoder raise. They now decode the way JavaScript decodes them. Timing found two more problems. An unterminated run of `''` escapes cost O(n²) (8,000 of them took 14.6 s, now 0.06 s), and a variable that would have grown to 200 MB made unwrap hang. Both are fixed and covered by tests.
 
 ## Usage
@@ -174,6 +191,7 @@ unwrap dropper.bat --json | jq .final       # machine-readable, for pipelines
 | `--json` | layers, decoders, artifacts, indicators and behaviours as JSON |
 | `--no-defang` | print indicators live (they are defanged by default: `hxxp://203[.]0[.]113[.]50/…`) |
 | `--max-layers N` | stop after N layers (default 32) |
+| `--timeout SECONDS` | stop peeling after this long (default 60, `0` for no limit); the result is marked incomplete |
 | `--no-color` | plain output (also when `NO_COLOR` is set or output is not a terminal) |
 
 Exit codes: `0` done, `2` the input could not be read.
@@ -189,6 +207,31 @@ for layer in result.layers:               # every layer, with its language, rewr
     print(layer.index, layer.language, layer.decoded_by and layer.decoded_by.technique)
 ```
 
+### JSON
+
+`--json` keeps every 0.2.0 field and only adds keys (`schema_version: 2`): `complete` (false when any limit
+was hit), `limits_hit` (each limit, with its layer and rule), and per behaviour `basis` (`container
+structure` or `keyword`), `strength` and `layer` (the layer its evidence was read from). The JSON is
+ASCII-only, so every control or bidi character arrives escaped.
+
+## How sure is it
+
+* **The layers are exact.** Each one is the literal result of folding expressions made of literals, and
+  the round-trip and differential tests above hold it to the real interpreters character for character.
+  A fold unwrap cannot do exactly (an unknown value, a pattern it will not run) is left in place, never guessed.
+* **Behaviours are evidence, not a verdict.** unwrap does not call a file malicious or clean. Each
+  behaviour carries its evidence (the statement it was seen in), the layer, a `basis` and a `strength`:
+
+  | Basis | Strength | Meaning |
+  |---|---|---|
+  | `keyword` | `weak` | a command or API name in the script (`iex`, `DownloadFile`, `VirtualAlloc`…): legitimate scripts use them too |
+  | `container structure` | `suspicious` | a trick read from the file itself: arguments padded past the Properties dialog (T1027), a borrowed icon (T1036), HTML smuggling (T1027.006) |
+  | `container structure` | `informational` | a fact about the file: a shortcut that starts an interpreter, a minimized window, an HTML application |
+
+  MITRE ATT&CK ids name the technique the evidence points at; a keyword alone does not prove it was used.
+* **Incomplete is said out loud.** A limit that is hit (time, layer size, layer count, rewrite passes) is
+  printed as `limit: …` and `the analysis above is incomplete`, and listed in the JSON `limits_hit`.
+
 ## Limits, plainly
 
 * unwrap evaluates expressions built from **literals**. Values that come from the environment, files, the network or user input are unknown, apart from the few automatic variables that are the same on every Windows machine. It shows such code as it is and does not guess.
@@ -197,9 +240,41 @@ for layer in result.layers:               # every layer, with its language, rewr
 * Constant propagation is deliberately conservative: one assignment, at most 1 MB of growth.
 * In an HTML file with both VBScript and JavaScript, the language with more code is unwrapped; the other is counted, not peeled. A shortcut's target is read from the shell item list only when LinkInfo is missing, and that reading is best effort.
 
-## Safety
+### Known limits of the limits
 
-unwrap never executes, imports or evaluates the input, and it never touches the network. Indicators are defanged unless you ask otherwise. The test suite runs real interpreters only on string-building expressions with harmless payloads. Dropper-shaped samples are generated on demand rather than committed, so the repository itself stays quiet under antivirus scanning.
+* `--timeout` is checked between rewrite rules and between decoders. One rule's pass over one layer is not
+  interrupted, so a run ends after the step in progress. The library's `unwrap()` has no time limit unless
+  `timeout=` is given: 200 nested parentheses before 3 MB of text still take over two minutes there.
+* Memory is bounded per layer, not across layers: 32 layers of 15 MB each (a chain of compressed stages)
+  took 95 s and 480 MB.
+* Regular expressions from the script (`-replace`, `.replace(/…/)`) are only folded when Python runs them
+  in linear time: no backreferences, lookarounds, quantified groups or alternation inside a group, and an
+  open quantifier (`*`, `+`, `?`, `{n,}`) only at the end of an alternative. Pattern length × subject length
+  is capped at 2·10⁹. Anything else stays unfolded and visible, so a layer may be only partly folded.
+* A here-string body stops at the next opener of its own kind: a `@'…'@` whose body holds a line ending
+  in `@'` is not read as one literal (PowerShell would end it at the inner terminator anyway).
+* An e-mail address is found with a local part of at most 64 characters (the RFC limit).
+* The language of a layer is guessed from its first 200 KB.
+
+## Safety and limits
+
+unwrap never executes, imports or evaluates the input, and it never touches the network. Indicators are defanged unless you ask otherwise.
+
+| Limit | Value |
+|---|---|
+| bytes read from a file or stdin | 80 MB (a bigger file, a device or an endless pipe is refused, not read whole) |
+| one layer, also while folding | 20 MB: a fold that would build more is not made, earlier folds are kept |
+| inflated gzip / deflate | 50 MB |
+| layers · rewrite passes | 32 · 200 |
+| time | `--timeout`, 60 s |
+| regex folds | linear patterns only, pattern × subject ≤ 2·10⁹ |
+
+Text read from the input (script lines, shortcut fields, file names, evidence, indicators) is printed with
+control characters, line separators, bidi overrides and invisible format characters escaped (`\x1b`,
+`\u202e`), so a script cannot move the cursor, hide or reverse a line or rename the terminal. A literal
+backslash sequence in the script looks the same as an escaped one; the JSON output is exact.
+`--layers-dir` writes each layer as text to `layer-NN.txt` and nothing else: a binary payload is only
+reported with its SHA-256 and never written, so no peeled payload lands on disk as something that runs. The test suite runs real interpreters only on string-building expressions with harmless payloads. Dropper-shaped samples are generated on demand rather than committed, so the repository itself stays quiet under antivirus scanning.
 
 ## License
 
