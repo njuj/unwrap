@@ -31,13 +31,14 @@ class Container:
 # ── shortcuts (MS-SHLLINK) ───────────────────────────────────────────────────
 
 def _cstr(b: bytes, pos: int, wide: bool) -> str:
-    if wide:
-        end = pos
-        while end + 1 < len(b) and b[end:end + 2] != b"\0\0":
-            end += 2
-        return b[pos:end].decode("utf-16-le", "replace")
+    if wide:                                     # decoded at once: a forged path can be tens of MB
+        return b[pos:len(b) - (len(b) - pos) % 2].decode("utf-16-le", "replace").partition("\0")[0]
     end = b.find(b"\0", pos)
     return b[pos:end if end >= 0 else len(b)].decode("cp1252", "replace")
+
+
+# matched only from the start of a run: a retry inside a run with no NUL after it rescans the whole run
+_UTF16_NAME = re.compile(rb"(?<![\x20-\x7e]\x00)(?:[\x20-\x7e]\x00){2,}(?=\x00\x00)")
 
 
 def _idlist_path(items: bytes) -> str:
@@ -48,12 +49,14 @@ def _idlist_path(items: bytes) -> str:
         if size < 3:
             break
         item = items[i:i + size]
+        if len(item) < 3:
+            break                                                     # cut short: keep what was read
         kind = item[2] & 0x70
         if item[2] == 0x2F and len(item) > 5:                         # volume: "C:\"
             parts = [item[3:5].decode("ascii", "replace")]
         elif kind == 0x30 and len(item) > 14:                         # file entry: 8.3 name, then a long one
             short = _cstr(item, 14, False)
-            long_names = re.findall(rb"(?:[\x20-\x7e]\x00){2,}(?=\x00\x00)", item[14 + len(short):])
+            long_names = _UTF16_NAME.findall(item[14 + len(short):])
             parts.append(long_names[-1].decode("utf-16-le") if long_names else short)
         i += size
     return "\\".join(parts).replace(":\\\\", ":\\") if parts else ""
@@ -126,13 +129,27 @@ def read_lnk(data: bytes) -> Container:
 
 # ── HTML applications and pages ──────────────────────────────────────────────
 
-SCRIPT = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.S | re.I)
+SCRIPT_OPEN = re.compile(r"<script\b", re.I)
+SCRIPT_CLOSE = re.compile(r"</script\s*>", re.I)
 LANG = re.compile(r"""\b(?:language|type)\s*=\s*["']?(?:text/)?([\w.-]+)""", re.I)
+
+
+def _scripts(text: str):
+    """(attributes, body) of every <script> block, as <script\\b([^>]*)>(.*?)</script\\s*> would find them, in
+    one pass: the regex rescanned to the end of the page for every unclosed <script (quadratic)."""
+    pos = 0
+    while m := SCRIPT_OPEN.search(text, pos):
+        gt = text.find(">", m.end())
+        close = SCRIPT_CLOSE.search(text, gt + 1) if gt >= 0 else None
+        if not close:
+            return                                       # no later <script can be closed either
+        yield text[m.end():gt], text[gt + 1:close.start()]
+        pos = close.end()
 
 
 def read_html(text: str, hta: bool) -> Container | None:
     blocks: dict[str, list[str]] = {}
-    for attrs, body in SCRIPT.findall(text):
+    for attrs, body in _scripts(text):
         if not body.strip() or re.search(r"\bsrc\s*=", attrs, re.I):
             continue
         m = LANG.search(attrs)
@@ -149,9 +166,13 @@ def read_html(text: str, hta: bool) -> Container | None:
     if hta:
         c.findings.append(("T1218.005", "is an HTML application: mshta.exe runs it with full user rights", "HTA"))
     joined = "\n".join(sum(blocks.values(), []))
-    if re.search(r"\bnew\s+Blob\s*\(", joined) and re.search(r"\.download\s*=|msSaveOrOpenBlob|msSaveBlob", joined):
+    blob = re.search(r"\bnew\s+Blob\s*\(", joined)
+    if blob and re.search(r"\.download\s*=|msSaveOrOpenBlob|msSaveBlob", joined):
+        start = max(joined.rfind("\n", 0, blob.start()), joined.rfind(";", 0, blob.start())) + 1
+        end = min((i for i in (joined.find("\n", blob.end()), joined.find(";", blob.end())) if i >= 0),
+                  default=len(joined))
         c.findings.append(("T1027.006", "smuggles a file: builds it in the browser and hands it over as a download",
-                           re.search(r"[^\n;]*\bnew\s+Blob\s*\([^\n;]*", joined).group(0).strip()[:90]))
+                           joined[start:end].strip()[:90]))
     return c
 
 
