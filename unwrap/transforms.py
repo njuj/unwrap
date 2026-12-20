@@ -123,8 +123,13 @@ def _linear_regex(p: str) -> bool:
 
 
 def _regex_ok(pattern: str, subject: str) -> bool:
-    # the cost cap holds for plain text too: -replace ignores case, and Python has no fast search for that
-    return _linear_regex(pattern) and len(pattern) * len(subject) <= REGEX_WORK
+    # the cost cap holds for plain text too: -replace ignores case, and Python has no fast search for that;
+    # a repeat count costs that many steps at every start position, and Python refuses one past 2**32
+    counts = re.findall(r"\d+", " ".join(re.findall(r"\{[\d,]*\}", pattern)))
+    if any(len(n) > 9 for n in counts):
+        return False
+    width = len(pattern) + sum(map(int, counts))
+    return _linear_regex(pattern) and width * len(subject) <= REGEX_WORK
 
 
 def _bounded_sub(rx: re.Pattern, repl: str, subject: str, count: int = 0) -> str:

@@ -80,6 +80,16 @@ class RegexFromTheScript(unittest.TestCase):
         with Timed(self, 5):                                                    # plain text, but case-insensitive
             self.assertIn("-replace", unwrap(f"Write-Output ('{'x' * 2_000_000}' -replace '{'x' * 10_000}y','')").final)
 
+    def test_repeat_counts_are_costed(self):
+        cases = ["Write-Output ('" + "a" * 200_000 + "' -replace 'a{100000}b','x')",        # 0.3.0 before: 64 s
+                 "Write-Output ('" + ("a" * 49_999 + "x") * 4 + "' -replace 'a{50000,}','x')",  # 22 s
+                 "Write-Output ('abc' -replace 'a{99999999999}','x')",                   # OverflowError
+                 "var s = 'abc'.replace(/a{99999999999}/g, 'x');"]
+        for code in cases:
+            with self.subTest(code=code[-30:]), Timed(self, 5):
+                self.assertIn("a{", unwrap(code).final)                             # left as it was
+        self.assertEqual(unwrap("Write-Output ('a123b' -replace '[0-9]{3}','')").final, "Write-Output 'ab'")
+
 
 class Growth(unittest.TestCase):
     """A fold may not build a layer larger than MAX_TEXT (20 MB): small inputs used to grow without bound."""

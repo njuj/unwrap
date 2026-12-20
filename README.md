@@ -250,7 +250,8 @@ ASCII-only, so every control or bidi character arrives escaped.
 * Regular expressions from the script (`-replace`, `.replace(/…/)`) are only folded when Python runs them
   in linear time: no backreferences, lookarounds, quantified groups or alternation inside a group, and an
   open quantifier (`*`, `+`, `?`, `{n,}`) only at the end of an alternative. Pattern length × subject length
-  is capped at 2·10⁹. Anything else stays unfolded and visible, so a layer may be only partly folded.
+  is capped at 2·10⁹, each repeat count weighed as that many characters. Anything else stays unfolded and
+  visible, so a layer may be only partly folded.
 * A here-string body stops at the next opener of its own kind: a `@'…'@` whose body holds a line ending
   in `@'` is not read as one literal (PowerShell would end it at the inner terminator anyway).
 * An e-mail address is found with a local part of at most 64 characters (the RFC limit).
@@ -267,7 +268,7 @@ unwrap never executes, imports or evaluates the input, and it never touches the 
 | inflated gzip / deflate | 50 MB |
 | layers · rewrite passes | 32 · 200 |
 | time | `--timeout`, 60 s |
-| regex folds | linear patterns only, pattern × subject ≤ 2·10⁹ |
+| regex folds | linear patterns only, (pattern + repeat counts) × subject ≤ 2·10⁹ |
 
 Text read from the input (script lines, shortcut fields, file names, evidence, indicators) is printed with
 control characters, line separators, bidi overrides and invisible format characters escaped (`\x1b`,

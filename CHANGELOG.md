@@ -7,7 +7,10 @@
   backtracking engine as they were: `(a+)+$` on 26 characters took 16 s and doubled with every character,
   `a*a*a*b` on 3,000 characters ran over a minute. Only patterns Python runs in linear time are folded now,
   and pattern length x subject length is capped, plain text included (`-replace` ignores case, and a
-  10,000-character literal over a 2 MB string ran over two minutes); the rest is left in place, unfolded.
+  10,000-character literal over a 2 MB string ran over two minutes), with every repeat count weighed as
+  that many characters (`a{100000}b` over 200,000 characters took 64 s); the rest is left in place, unfolded.
+- A repeat count Python refuses (`a{99999999999}` in `-replace` or `.replace(/re/)`) crashed the run, also
+  on 0.2.0; it is left unfolded.
 - Folds grew without bound: a packer's word list used 403 MB, a `set` variable expanding into itself
   42 M characters; `-f`, `-join` separators, `[char[]]` separators, constant variables and `%var%`
   multiplied the same way. Every fold
