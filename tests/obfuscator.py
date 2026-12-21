@@ -76,7 +76,7 @@ def _invoke(rng: random.Random, expr: str) -> str:
     return f"({expr}) | {rng.choice('&.')}{_iex_spelled(rng)}"
 
 
-# ── PowerShell ────────────────────────────────────────────────────────────────
+# PowerShell
 
 def ps_encoded(rng, code):
     return f"powershell.exe -NoP -NonI -W Hidden -{rng.choice(['enc', 'e', 'EncodedCommand', 'ec'])} " + \
@@ -161,7 +161,7 @@ PS_TECHNIQUES = [ps_encoded, ps_base64, ps_gzip, ps_xor, ps_concat, ps_format, p
                  ps_vars]
 
 
-# ── JavaScript ────────────────────────────────────────────────────────────────
+# JavaScript
 
 def _js_exec(rng: random.Random, expr: str, eval_only: bool = False) -> str:
     """Run a string expression as code. (The interpreter tests swap this for a print.)"""
@@ -224,7 +224,7 @@ def js_packer(rng, code, radix=62):
 JS_TECHNIQUES = [js_eval, js_atob, js_charcode, js_unescape, js_hex, js_concat, js_reverse, js_packer]
 
 
-# ── VBScript and batch ────────────────────────────────────────────────────────
+# VBScript and batch
 
 def _vbs_expr(rng, s: str) -> str:
     """A VBScript string expression for s: a literal cannot hold a line break, so those become vbCrLf / Chr()."""

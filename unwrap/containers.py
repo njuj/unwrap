@@ -28,7 +28,7 @@ class Container:
     findings: list[tuple[str, str, str]] = field(default_factory=list)   # (technique, description, evidence)
 
 
-# ── shortcuts (MS-SHLLINK) ───────────────────────────────────────────────────
+# shortcuts (MS-SHLLINK)
 
 def _cstr(b: bytes, pos: int, wide: bool) -> str:
     if wide:                                     # decoded at once: a forged path can be tens of MB
@@ -127,7 +127,7 @@ def read_lnk(data: bytes) -> Container:
     return c
 
 
-# ── HTML applications and pages ──────────────────────────────────────────────
+# HTML applications and pages
 
 SCRIPT_OPEN = re.compile(r"<script\b", re.I)
 SCRIPT_CLOSE = re.compile(r"</script\s*>", re.I)
