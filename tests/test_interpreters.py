@@ -6,7 +6,8 @@ loop: every sample is genuine obfuscation.
 
 Only the string-building half runs. The "execute it" wrapper (iex, eval, Execute, call) is swapped for
 a print, so the interpreter computes the hidden code and hands it back as data; the payloads (harmless
-anyway) are never run. Each test skips when its interpreter is not installed.
+anyway) are never run. Each test skips when its interpreter is not installed, and the VBScript test when
+cscript refuses to load the generated script (antivirus): a skip, never a pass.
 """
 
 import base64
@@ -41,6 +42,21 @@ def _run(argv, script, suffix, encoding="utf-8"):
             f.write(script)
         out = subprocess.run(argv + [path], capture_output=True, timeout=600)
     return out.stdout.decode("utf-8", "replace").splitlines()
+
+
+def _cscript_refused(lines: list[str]) -> bool:
+    """cscript's one line when it does not load the script at all (here: Defender blocks the generated cases.vbs as
+    potentially unwanted software). Nothing of the script ran, so there is no answer to compare; any other output,
+    a partial one included, is compared and fails on a mismatch. A load failure for any other reason fails too."""
+    return (len(lines) == 1 and lines[0].startswith("CScript Error: Loading script")
+            and "virus or potentially unwanted software" in lines[0])
+
+
+def _unhex(h: str) -> str:
+    try:
+        return "".join(chr(int(h[i:i + 4], 16)) for i in range(0, len(h) - 1, 4))
+    except ValueError:
+        return h                             # not Hx() output: compared as it is, so check() reports it
 
 
 class Interpreters(unittest.TestCase):
@@ -110,8 +126,19 @@ class Interpreters(unittest.TestCase):
                   "  Hx = r & \"-\"", "End Function"]
         script += [f"WScript.StdOut.WriteLine Hx({code})" for _, _, code in cases]
         lines = _run(["cscript", "//nologo", "//E:vbscript"], "\r\n".join(script) + "\r\n", ".vbs", "cp1252")
-        got = ["".join(chr(int(h[i:i + 4], 16)) for i in range(0, len(h) - 1, 4)) for h in lines]
-        self.check(cases, got)
+        if _cscript_refused(lines):
+            self.skipTest(f"cscript refused to load the generated script (antivirus), nothing was compared: {lines[0]}")
+        self.check(cases, [_unhex(h) for h in lines])
+
+    def test_only_a_refusal_to_load_is_a_skip(self):
+        refusal = ('CScript Error: Loading script "C:\\t\\cases.vbs" failed (Operation did not complete '
+                   'successfully because the file contains a virus or potentially unwanted software. ).')
+        self.assertTrue(_cscript_refused([refusal]))
+        other = 'CScript Error: Loading script "C:\\t\\cases.vbs" failed (Access is denied. ).'
+        for lines in ([], ["0061-"], ["0061-", refusal], [refusal, "0061-"], ["CScript Error: other"], [other]):
+            self.assertFalse(_cscript_refused(lines), lines)
+        self.assertEqual(_unhex("00610062-"), "ab")
+        self.assertEqual(_unhex(refusal), refusal)        # a stray line is an answer that disagrees, not a crash
 
     @unittest.skipUnless(sys.platform == "win32", "needs cmd.exe")
     def test_batch(self):

@@ -4,6 +4,8 @@ Every fixture is synthetic and built in memory: the "growth" inputs are runs of 
 scripts are inert strings, and nothing is ever run or fetched. Each test of a fix fails on 0.2.0 (a hang,
 a crash, a wrong fold or raw escape sequences in the report); the others guard what must not change."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -19,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from unwrap import containers, indicators, transforms as T  # noqa: E402
+from unwrap import cli, containers, indicators, transforms as T  # noqa: E402
 from unwrap.cli import ASCII, render, to_json  # noqa: E402
 from unwrap.engine import MAX_INPUT, unwrap  # noqa: E402
 from lnkwriter import make_lnk  # noqa: E402
@@ -33,18 +35,31 @@ def run_cli(*args, stdin=None):
 
 
 class Timed:
-    """with Timed(self, 5): ... fails the test when the block takes longer."""
+    """with Timed(self, 5): ... fails the test when the block uses more CPU time than that.
 
-    def __init__(self, case, seconds):
-        self.case, self.seconds = case, seconds
+    CPU time of this process, not wall time: backtracking and quadratic folds burn CPU, so they still fail, while
+    other suites running in parallel or an antivirus scan no longer can. A block whose work happens in a child
+    process must pass clock=time.perf_counter (the child's CPU time is not counted here); none does now."""
+
+    def __init__(self, case, seconds, clock=time.process_time):
+        self.case, self.seconds, self.clock = case, seconds, clock
 
     def __enter__(self):
-        self.start = time.perf_counter()
+        self.start = self.clock()
 
     def __exit__(self, *exc):
-        took = time.perf_counter() - self.start
+        took = self.clock() - self.start
         if exc[0] is None:
             self.case.assertLess(took, self.seconds, f"took {took:.1f} s")
+
+
+class TimedItself(unittest.TestCase):
+    def test_counts_cpu_work_not_waiting(self):
+        with Timed(self, 0.5):
+            time.sleep(1.0)                                # waiting (a loaded machine, a scan) is not counted
+        with self.assertRaises(AssertionError):
+            with Timed(self, 0.5):                         # catastrophic backtracking on purpose: about 2 s CPU
+                re.match(r"(a+)+$", "a" * 25 + "!")
 
 
 class RegexFromTheScript(unittest.TestCase):
@@ -284,10 +299,11 @@ class OutputSafety(unittest.TestCase):
             big = Path(d) / "big.ps1"
             with open(big, "wb") as f:
                 f.truncate(4 * MAX_INPUT + 1)
-            with Timed(self, 10):
-                p = run_cli(str(big))
-        self.assertEqual(p.returncode, 2)
-        self.assertIn(b"larger than 80 MB", p.stderr)
+            err = io.StringIO()
+            with Timed(self, 10), contextlib.redirect_stderr(err):   # in this process, so its CPU time is counted
+                code = cli.main([str(big)])
+        self.assertEqual(code, 2)
+        self.assertIn("larger than 80 MB", err.getvalue())
 
 
 class Detection(unittest.TestCase):
