@@ -33,18 +33,31 @@ def run_cli(*args, stdin=None):
 
 
 class Timed:
-    """with Timed(self, 5): ... fails the test when the block takes longer."""
+    """with Timed(self, 5): ... fails the test when the block uses more CPU time than that.
 
-    def __init__(self, case, seconds):
-        self.case, self.seconds = case, seconds
+    CPU time of this process, not wall time: backtracking and quadratic folds burn CPU, so they still fail, while
+    other suites running in parallel or an antivirus scan no longer can. A block whose work happens in a child
+    process passes clock=time.perf_counter (the child's CPU time is not counted here)."""
+
+    def __init__(self, case, seconds, clock=time.process_time):
+        self.case, self.seconds, self.clock = case, seconds, clock
 
     def __enter__(self):
-        self.start = time.perf_counter()
+        self.start = self.clock()
 
     def __exit__(self, *exc):
-        took = time.perf_counter() - self.start
+        took = self.clock() - self.start
         if exc[0] is None:
             self.case.assertLess(took, self.seconds, f"took {took:.1f} s")
+
+
+class TimedItself(unittest.TestCase):
+    def test_counts_cpu_work_not_waiting(self):
+        with Timed(self, 0.5):
+            time.sleep(1.0)                                # waiting (a loaded machine, a scan) is not counted
+        with self.assertRaises(AssertionError):
+            with Timed(self, 0.5):                         # catastrophic backtracking on purpose: about 2 s CPU
+                re.match(r"(a+)+$", "a" * 25 + "!")
 
 
 class RegexFromTheScript(unittest.TestCase):
@@ -284,7 +297,7 @@ class OutputSafety(unittest.TestCase):
             big = Path(d) / "big.ps1"
             with open(big, "wb") as f:
                 f.truncate(4 * MAX_INPUT + 1)
-            with Timed(self, 10):
+            with Timed(self, 10, clock=time.perf_counter):         # the work is in the child process
                 p = run_cli(str(big))
         self.assertEqual(p.returncode, 2)
         self.assertIn(b"larger than 80 MB", p.stderr)
