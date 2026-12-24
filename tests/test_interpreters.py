@@ -47,8 +47,9 @@ def _run(argv, script, suffix, encoding="utf-8"):
 def _cscript_refused(lines: list[str]) -> bool:
     """cscript's one line when it does not load the script at all (here: Defender blocks the generated cases.vbs as
     potentially unwanted software). Nothing of the script ran, so there is no answer to compare; any other output,
-    a partial one included, is compared and fails on a mismatch."""
-    return len(lines) == 1 and lines[0].startswith("CScript Error: Loading script")
+    a partial one included, is compared and fails on a mismatch. A load failure for any other reason fails too."""
+    return (len(lines) == 1 and lines[0].startswith("CScript Error: Loading script")
+            and "virus or potentially unwanted software" in lines[0])
 
 
 def _unhex(h: str) -> str:
@@ -133,7 +134,8 @@ class Interpreters(unittest.TestCase):
         refusal = ('CScript Error: Loading script "C:\\t\\cases.vbs" failed (Operation did not complete '
                    'successfully because the file contains a virus or potentially unwanted software. ).')
         self.assertTrue(_cscript_refused([refusal]))
-        for lines in ([], ["0061-"], ["0061-", refusal], [refusal, "0061-"], ["CScript Error: other"]):
+        other = 'CScript Error: Loading script "C:\\t\\cases.vbs" failed (Access is denied. ).'
+        for lines in ([], ["0061-"], ["0061-", refusal], [refusal, "0061-"], ["CScript Error: other"], [other]):
             self.assertFalse(_cscript_refused(lines), lines)
         self.assertEqual(_unhex("00610062-"), "ab")
         self.assertEqual(_unhex(refusal), refusal)        # a stray line is an answer that disagrees, not a crash
