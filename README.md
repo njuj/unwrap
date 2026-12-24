@@ -194,7 +194,7 @@ unwrap dropper.bat --json | jq .final       # machine-readable, for pipelines
 | `--timeout SECONDS` | stop peeling after this long (default 60, `0` for no limit); the result is marked incomplete |
 | `--no-color` | plain output (also when `NO_COLOR` is set or output is not a terminal) |
 
-Exit codes: `0` done, `2` the input could not be read.
+Exit codes: `0` done, `2` the input could not be read or an internal error (its traceback, escaped, on stderr).
 
 As a library:
 

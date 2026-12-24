@@ -140,7 +140,7 @@ class UnexpectedError(unittest.TestCase):
             err = io.StringIO()
             with mock.patch("unwrap.cli.unwrap", side_effect=RuntimeError("boom " + bad)), contextlib.redirect_stderr(err):
                 code = cli.main([str(p)])
-        self.assertEqual(code, 1)                                    # as an uncaught exception
+        self.assertEqual(code, 2)                    # the documented error code, not an undocumented 1
         self.assertTrue(err.getvalue().startswith("Traceback (most recent call last):"))
         self.assertIn("\nRuntimeError: boom " + shown + "\n", err.getvalue())
         self.assertEqual(raw_unsafe(err.getvalue()), [])
