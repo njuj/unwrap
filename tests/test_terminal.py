@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unicodedata
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,6 +128,22 @@ class HostileFileNames(unittest.TestCase):
                     self.assertEqual(raw_unsafe(out + err), [])
                     self.assertIn(clean(name), out)
         self.assertGreaterEqual(tried, 6)
+
+
+class UnexpectedError(unittest.TestCase):
+    def test_the_traceback_of_an_unexpected_error_is_escaped(self):
+        bad = "".join(raw for raw, _ in HOSTILE)
+        shown = "".join(s for _, s in HOSTILE)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.ps1"
+            p.write_text("x", encoding="utf-8")
+            err = io.StringIO()
+            with mock.patch("unwrap.cli.unwrap", side_effect=RuntimeError("boom " + bad)), contextlib.redirect_stderr(err):
+                code = cli.main([str(p)])
+        self.assertEqual(code, 1)                                    # as an uncaught exception
+        self.assertTrue(err.getvalue().startswith("Traceback (most recent call last):"))
+        self.assertIn("\nRuntimeError: boom " + shown + "\n", err.getvalue())
+        self.assertEqual(raw_unsafe(err.getvalue()), [])
 
 
 if __name__ == "__main__":
