@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 from . import __version__
@@ -20,16 +21,25 @@ UNICODE = {"sep": "·", "fix": "└", "arrow": "→", "times": "×"}
 ASCII = {"sep": "|", "fix": "`-", "arrow": "->", "times": "x"}
 MAX_FILE = 4 * MAX_INPUT               # bytes read from a file or stdin (UTF-16 doubles a script, HTML wraps it)
 TIMEOUT = 60
-# printed as escapes, so input text cannot move the cursor, hide or reverse a line, or rename the terminal
-_UNSAFE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f"
-                     r"\ufeff\ufff9-\ufffb\ud800-\udfff]")
+# printed as escapes, so input text cannot move the cursor, hide or reverse a line, or rename the terminal: every
+# control (Cc, C1 included), format (Cf: bidi, zero-width, tag characters), line or paragraph separator and lone
+# surrogate, by Unicode category rather than a list; tab stays (it cannot start a line)
+_CANDIDATE = re.compile("[^\t\x20-\x7e]")       # printable ASCII is never unsafe: only the rest is looked up
+_UNSAFE = frozenset(("Cc", "Cf", "Zl", "Zp", "Cs"))
 # what the behaviours read from a container's structure say: tricks that deceive the user, or plain facts
 CONTAINER_STRENGTH = {"T1027": "suspicious", "T1036": "suspicious", "T1027.006": "suspicious"}
 
 
+def _escape(m: re.Match) -> str:
+    c = m.group()
+    if unicodedata.category(c) not in _UNSAFE:
+        return c
+    n = ord(c)
+    return f"\\x{n:02x}" if n < 0x100 else f"\\u{n:04x}" if n < 0x10000 else f"\\U{n:08x}"
+
+
 def clean(text: str) -> str:
-    return _UNSAFE.sub(lambda m: f"\\x{ord(m.group(0)):02x}" if ord(m.group(0)) < 0x100
-                       else f"\\u{ord(m.group(0)):04x}", text)
+    return _CANDIDATE.sub(_escape, text)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -84,6 +94,13 @@ def _preview(text: str, limit: int) -> list[str]:
     return [flat if len(flat) <= limit else flat[:limit - 3] + "..."]
 
 
+def _rows(text: str) -> list[str]:
+    """The lines of a layer, split on CR and LF only: U+2028, U+0085, form feed and the other characters
+    str.splitlines() also breaks on are shown escaped, so they cannot pass for a line break."""
+    rows = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return rows[:-1] if rows[-1] == "" else rows
+
+
 def _behaviours(result: Result, container: Container | None) -> list[dict]:
     """Every behaviour with its evidence: where it was read from, the layer and how much it says."""
     out = [{"technique": t, "description": d, "evidence": e, "basis": "container structure",
@@ -116,7 +133,7 @@ def render(result: Result, name: str, elapsed: float, full: bool, live: bool, co
         if layer.rewrites:
             meta += f"{sep}rewrites: " + ", ".join(f"{k} {g['times']}{v}" for k, v in layer.rewrites.items())
         lines.append(paint(f" {title}", "1;35" if is_final else "1") + "  " + paint(meta, "2"))
-        body = layer.text.splitlines() if (full or is_final) else _preview(layer.text, 160)
+        body = _rows(layer.text) if (full or is_final) else _preview(layer.text, 160)
         for row in body[:400]:
             lines.append("   " + clean(row))
         if layer.decoded_by:
