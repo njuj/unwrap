@@ -24,6 +24,9 @@
   mismatch. Before, the refusal ended as an error with no clear cause. Antivirus is not touched.
 - The cost tests (`Timed`) and the bounded-read test are timed by CPU time in the test's own process, not wall time,
   so load from other programs does not count against them.
+- `tests/obfuscator.py` is again the file published in 0.3.0, byte for byte. Microsoft Defender quarantined the version
+  of commit `2f301bd`, which differs only in three section comments. Defender still flags that version and Microsoft
+  has not reviewed the detection; it may flag this one later. README says what to expect.
 
 ## 0.3.0
 

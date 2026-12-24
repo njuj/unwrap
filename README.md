@@ -278,7 +278,13 @@ backslash sequence in the script looks the same as an escaped one; the JSON outp
 Unicode category: every control, format (bidi, zero-width, tag characters), line or paragraph separator, lone
 surrogate and code point unassigned in the running Python's Unicode; private-use characters are not escaped.
 `--layers-dir` writes each layer as text to `layer-NN.txt` and nothing else: a binary payload is only
-reported with its SHA-256 and never written, so no peeled payload lands on disk as something that runs. The test suite runs real interpreters only on string-building expressions with harmless payloads. Dropper-shaped samples are generated on demand rather than committed, so the repository itself stays quiet under antivirus scanning.
+reported with its SHA-256 and never written, so no peeled payload lands on disk as something that runs. The test suite runs real interpreters only on string-building expressions with harmless payloads. Dropper-shaped samples are generated on demand rather than committed.
+
+Antivirus can still flag this repository or what its tests write. `tests/obfuscator.py` holds pieces of the launch
+lines that droppers use, and Microsoft Defender's machine-learning detections have quarantined one version of it
+(commit `2f301bd`, as `Wacatac.H!ml` and `Sabsik.EN.A!ml`) and the VBScript cases the tests generate. Microsoft has not
+reviewed those detections. If your antivirus removes the file, the tests that import it fail; unwrap itself does not
+use it.
 
 ## License
 
