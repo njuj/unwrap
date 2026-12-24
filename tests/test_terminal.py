@@ -23,7 +23,7 @@ from unwrap.cli import ASCII, clean, render, to_json  # noqa: E402
 from unwrap.engine import unwrap  # noqa: E402
 from lnkwriter import make_lnk  # noqa: E402
 
-UNSAFE = {"Cc", "Cf", "Zl", "Zp", "Cs"}
+UNSAFE = {"Cc", "Cf", "Zl", "Zp", "Cs", "Cn"}
 LONE = b"\xff".decode("utf-8", "surrogateescape")        # what a non-UTF-8 byte becomes under surrogateescape
 # (raw, as printed)
 HOSTILE = [
@@ -42,6 +42,8 @@ HOSTILE = [
     ("x\U000e0041\U000e007f", r"x\U000e0041\U000e007f"),  # tag characters: invisible text
     ("a\U0001d173b", r"a\U0001d173b"),                   # musical format character
     ("lone" + LONE, r"lone\udcff"),                      # lone surrogate
+    ("a\u2065b", r"a\u2065b"),                           # unassigned, inside the bidi block
+    ("a\u0378\U00050000b", r"a\u0378\U00050000b"),        # unassigned in Unicode 15.0, 16.0 and 17.0
 ]
 ORDINARY = ["plain ascii ~!@#$%^&*()", "\u0645\u0642\u0647\u0649 \u4e2d\u6587 caf\u00e9 e\u0301", "tab\tkept",
             "\U0001f600 emoji", "\u00a0nbsp and \u3000ideographic space"]
@@ -61,7 +63,7 @@ class Escaper(unittest.TestCase):
         for raw, shown in HOSTILE:
             with self.subTest(shown=shown):
                 self.assertEqual(clean(f"<{raw}>"), f"<{shown}>")
-        for text in ORDINARY:
+        for text in ORDINARY + ["private use \ue000\U000f0000"]:
             self.assertEqual(clean(text), text)
 
 

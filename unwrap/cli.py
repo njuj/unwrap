@@ -25,7 +25,7 @@ TIMEOUT = 60
 # control (Cc, C1 included), format (Cf: bidi, zero-width, tag characters), line or paragraph separator and lone
 # surrogate, by Unicode category rather than a list; tab stays (it cannot start a line)
 _CANDIDATE = re.compile("[^\t\x20-\x7e]")       # printable ASCII is never unsafe: only the rest is looked up
-_UNSAFE = frozenset(("Cc", "Cf", "Zl", "Zp", "Cs"))
+_UNSAFE = frozenset(("Cc", "Cf", "Zl", "Zp", "Cs", "Cn"))   # Cn: unassigned in this Python's Unicode
 # what the behaviours read from a container's structure say: tricks that deceive the user, or plain facts
 CONTAINER_STRENGTH = {"T1027": "suspicious", "T1036": "suspicious", "T1027.006": "suspicious"}
 
