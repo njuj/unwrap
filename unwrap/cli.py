@@ -43,8 +43,13 @@ def clean(text: str) -> str:
     return _CANDIDATE.sub(_escape, text)
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error(clean(message))     # argparse quotes the offending argument (a file name can start with -)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         prog="unwrap",
         description="Peel obfuscation off PowerShell, JavaScript, VBScript and batch statically: Base64, gzip, XOR, "
                     "concatenation, format strings, char codes, reversing, packers. Shortcuts (.lnk) and HTML "
